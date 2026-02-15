@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NDX 0DTE Options - 3σ Down Strike</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.23.5/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gradient-to-br from-gray-900 via-blue-900 to-gray-900 min-h-screen">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        function NDXOptionsCalculator() {
+            const [ndxPrice, setNdxPrice] = useState('');
+            const [impliedVol, setImpliedVol] = useState('');
+            const [dte, setDte] = useState('0');
+            const [strikePrice, setStrikePrice] = useState(null);
+            const [loading, setLoading] = useState(false);
+            const [autoRefresh, setAutoRefresh] = useState(false);
+            const [lastUpdate, setLastUpdate] = useState(null);
+
+            const calculateStrike = () => {
+                if (!ndxPrice || !impliedVol || dte === '') return;
+
+                const price = parseFloat(ndxPrice);
+                const vol = parseFloat(impliedVol) / 100; // Convert percentage to decimal
+                const daysToExpiry = parseFloat(dte);
+
+                let timeToExpiry;
+                
+                if (daysToExpiry === 0) {
+                    // For 0DTE, calculate remaining hours until market close (4pm ET)
+                    const now = new Date();
+                    const hoursRemaining = now.getHours() < 16 ? (16 - now.getHours()) : 0.5;
+                    timeToExpiry = hoursRemaining / 252 / 6.5; // Trading hours per year
+                } else {
+                    // For DTE > 0, use calendar days
+                    timeToExpiry = daysToExpiry / 365;
+                }
+
+                // Calculate 3 standard deviations down
+                const stdDev = price * vol * Math.sqrt(timeToExpiry);
+                const threeStdDevDown = price - (3 * stdDev);
+
+                // Round to nearest strike (usually in $5 or $10 increments for NDX)
+                const roundedStrike = Math.round(threeStdDevDown / 5) * 5;
+
+                setStrikePrice({
+                    exact: threeStdDevDown.toFixed(2),
+                    rounded: roundedStrike,
+                    stdDev: stdDev.toFixed(2),
+                    percentDown: ((threeStdDevDown / price - 1) * 100).toFixed(2),
+                    dte: daysToExpiry
+                });
+                setLastUpdate(new Date().toLocaleTimeString('de-DE'));
+            };
+
+            const fetchMarketData = async () => {
+                setLoading(true);
+                try {
+                    // Note: In production, you would call a real API here
+                    // This is a placeholder that uses manual input
+                    calculateStrike();
+                } catch (error) {
+                    console.error('Error fetching data:', error);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            useEffect(() => {
+                if (autoRefresh && ndxPrice && impliedVol && dte !== '') {
+                    const interval = setInterval(() => {
+                        calculateStrike();
+                    }, 60000); // Update every minute
+
+                    return () => clearInterval(interval);
+                }
+            }, [autoRefresh, ndxPrice, impliedVol, dte]);
+
+            return (
+                <div className="container mx-auto px-4 py-8 max-w-4xl">
+                    <div className="bg-white/10 backdrop-blur-lg rounded-2xl shadow-2xl p-8 border border-white/20">
+                        <div className="text-center mb-8">
+                            <h1 className="text-4xl font-bold text-white mb-2">
+                                NDX Options Calculator
+                            </h1>
+                            <p className="text-blue-200 text-lg">
+                                3. Standardabweichung nach unten
+                            </p>
+                        </div>
+
+                        <div className="grid md:grid-cols-3 gap-6 mb-8">
+                            <div>
+                                <label className="block text-white font-semibold mb-2">
+                                    NDX Aktueller Preis
+                                </label>
+                                <input
+                                    type="number"
+                                    value={ndxPrice}
+                                    onChange={(e) => setNdxPrice(e.target.value)}
+                                    placeholder="z.B. 21500"
+                                    className="w-full px-4 py-3 rounded-lg bg-white/20 text-white placeholder-white/50 border border-white/30 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-white font-semibold mb-2">
+                                    Implizite Volatilität (%)
+                                </label>
+                                <input
+                                    type="number"
+                                    value={impliedVol}
+                                    onChange={(e) => setImpliedVol(e.target.value)}
+                                    placeholder="z.B. 15"
+                                    step="0.1"
+                                    className="w-full px-4 py-3 rounded-lg bg-white/20 text-white placeholder-white/50 border border-white/30 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-white font-semibold mb-2">
+                                    DTE (Tage bis Verfall)
+                                </label>
+                                <input
+                                    type="number"
+                                    value={dte}
+                                    onChange={(e) => setDte(e.target.value)}
+                                    placeholder="0 für heute"
+                                    min="0"
+                                    step="1"
+                                    className="w-full px-4 py-3 rounded-lg bg-white/20 text-white placeholder-white/50 border border-white/30 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="flex gap-4 mb-8">
+                            <button
+                                onClick={calculateStrike}
+                                disabled={!ndxPrice || !impliedVol || dte === '' || loading}
+                                className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 text-white font-bold py-3 px-6 rounded-lg transition-colors duration-200 disabled:cursor-not-allowed"
+                            >
+                                {loading ? 'Berechne...' : 'Strike berechnen'}
+                            </button>
+
+                            <button
+                                onClick={() => setAutoRefresh(!autoRefresh)}
+                                className={`px-6 py-3 rounded-lg font-semibold transition-colors duration-200 ${
+                                    autoRefresh 
+                                        ? 'bg-green-600 hover:bg-green-700 text-white' 
+                                        : 'bg-white/20 hover:bg-white/30 text-white'
+                                }`}
+                            >
+                                {autoRefresh ? '✓ Auto' : 'Auto'}
+                            </button>
+                        </div>
+
+                        {strikePrice && (
+                            <div className="bg-gradient-to-r from-blue-600/30 to-purple-600/30 rounded-xl p-6 border border-white/30">
+                                <div className="grid md:grid-cols-2 gap-6">
+                                    <div className="text-center">
+                                        <p className="text-blue-200 text-sm mb-1">Berechneter Strike (3σ ↓)</p>
+                                        <p className="text-4xl font-bold text-white">
+                                            ${strikePrice.rounded}
+                                        </p>
+                                        <p className="text-blue-200 text-xs mt-1">
+                                            (Exakt: ${strikePrice.exact})
+                                        </p>
+                                    </div>
+
+                                    <div className="space-y-3">
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-blue-200">DTE (Tage):</span>
+                                            <span className="text-white font-semibold">{strikePrice.dte}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-blue-200">1 Standardabweichung:</span>
+                                            <span className="text-white font-semibold">${strikePrice.stdDev}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-blue-200">Abstand zum aktuellen Preis:</span>
+                                            <span className="text-white font-semibold">{strikePrice.percentDown}%</span>
+                                        </div>
+                                        {lastUpdate && (
+                                            <div className="flex justify-between items-center">
+                                                <span className="text-blue-200">Letzte Aktualisierung:</span>
+                                                <span className="text-white font-semibold">{lastUpdate}</span>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="mt-6 p-4 bg-white/10 rounded-lg">
+                                    <p className="text-blue-100 text-sm">
+                                        <strong>Interpretation:</strong> Bei {strikePrice.dte === 0 ? 'einer 0DTE-Option' : `${strikePrice.dte} Tagen bis zum Verfall`} liegt 
+                                        der Strike mit 3 Standardabweichungen nach unten statistisch mit ~99,7% Wahrscheinlichkeit außerhalb 
+                                        der erwarteten Preisbewegung bis zum Verfallszeitpunkt.
+                                    </p>
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="mt-8 p-4 bg-yellow-500/20 border border-yellow-500/50 rounded-lg">
+                            <p className="text-yellow-100 text-sm">
+                                <strong>Hinweis:</strong> Diese Berechnung basiert auf der Black-Scholes-Annahme normalverteilter Renditen. 
+                                Gib den aktuellen NDX-Preis und die implizite Volatilität manuell ein. In einer produktiven Version 
+                                würden diese Daten automatisch von einer Finanz-API abgerufen.
+                            </p>
+                        </div>
+
+                        <div className="mt-6 text-center">
+                            <p className="text-blue-200 text-sm">
+                                DTE = Days To Expiration | NDX = Nasdaq-100 Index | 0 = Heute verfallend
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        ReactDOM.render(<NDXOptionsCalculator />, document.getElementById('root'));
+    </script>
+</body>
+</html>
